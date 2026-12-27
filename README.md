@@ -11,8 +11,10 @@
 - находит операции возврата/обратной логистики на стыках недель, для которых строка продажи не попала в текущий пакет (`Srid`).
 
 Подробный разбор методики и готовый Excel-шаблон:
+- Бесплатные браузерные калькуляторы: [rasputaem.ru/tools/](https://rasputaem.ru/tools/)
 - Статья: [Автоматизация сверки еженедельного отчёта Wildberries: столбцы XLSX, API и сводка по SKU](https://rasputaem.ru/articles/avtomatizaciya-sverki-otcheta-wildberries-xlsx-api/)
 - Услуги и индивидуальная настройка: [Автоматизация сверки финотчётов Wildberries](https://rasputaem.ru/automation/sverka-finansovyh-otchetov-wb/)
+- Telegram-канал: [@unitka_mp](https://t.me/unitka_mp)
 
 ## Быстрый старт
 

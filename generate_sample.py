@@ -62,6 +62,8 @@ def build_sample_detail_xlsx(path: Path) -> None:
 
 def build_public_template_xlsx(path: Path) -> None:
     wb = Workbook()
+    wb.properties.creator = 'Unitka (rasputaem.ru)'
+    wb.properties.title = 'Шаблон сверки еженедельного отчёта Wildberries — Unitka'
     header_fill = PatternFill(start_color='EFE7F1', end_color='EFE7F1', fill_type='solid')
     header_font = Font(bold=True, color='351737')
 
@@ -190,6 +192,14 @@ def build_public_template_xlsx(path: Path) -> None:
     ws_sum.cell(row=check_row, column=2, value=4585.50).number_format = '#,##0.00" ₽"'
     ws_sum.cell(row=check_row + 1, column=1, value='Расхождение (Сводка ЛК WB минус ИТОГО по файлу)').font = Font(bold=True)
     ws_sum.cell(row=check_row + 1, column=2, value=f'=B{check_row}-K{raw_row_idx}').number_format = '#,##0.00" ₽"'
+    brand_row = check_row + 3
+    brand_cell = ws_sum.cell(
+        row=brand_row,
+        column=1,
+        value='Шаблон и бесплатные инструменты для селлеров WB/Ozon — Unitka (rasputaem.ru/tools/)',
+    )
+    brand_cell.hyperlink = 'https://rasputaem.ru/tools/?utm_source=xlsx_template&utm_medium=tool&utm_campaign=wb_reconciliation'
+    brand_cell.font = Font(size=10, italic=True, color='5038A6', underline='single')
     ws_sum.column_dimensions['A'].width = 52
     ws_sum.freeze_panes = 'A2'
 

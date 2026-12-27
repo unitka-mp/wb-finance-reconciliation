@@ -448,6 +448,7 @@ def _style_sheet(ws, money_cols: set[int]) -> None:
 
 def write_report_xlsx(result: dict, output_path: Path, include_cost: bool = False) -> None:
     wb = Workbook()
+    wb.properties.creator = 'Unitka (rasputaem.ru)'
 
     ws_sku = wb.active
     ws_sku.title = 'Сводка_по_SKU'
@@ -513,6 +514,13 @@ def write_report_xlsx(result: dict, output_path: Path, include_cost: bool = Fals
 
     money_cols = set(range(5, len(headers) + 1))
     _style_sheet(ws_sku, money_cols)
+    sku_brand_cell = ws_sku.cell(
+        row=ws_sku.max_row + 2,
+        column=1,
+        value='Собрано инструментом Unitka — бесплатные калькуляторы и автосверка: rasputaem.ru/tools/',
+    )
+    sku_brand_cell.hyperlink = 'https://rasputaem.ru/tools/?utm_source=python_report&utm_medium=tool&utm_campaign=wb_reconciliation'
+    sku_brand_cell.font = Font(size=10, italic=True, color='5038A6', underline='single')
 
     ws_pen = wb.create_sheet('Удержания_и_штрафы')
     ws_pen.append([
@@ -612,6 +620,13 @@ def write_report_xlsx(result: dict, output_path: Path, include_cost: bool = Fals
     for row_idx in range(money_ctrl_start, money_ctrl_start + 6):
         ws_tot.cell(row=row_idx, column=2).number_format = '#,##0.00" ₽"'
     ws_tot.cell(row=ws_tot.max_row, column=2).font = Font(bold=True)
+    tot_brand_cell = ws_tot.cell(
+        row=ws_tot.max_row + 2,
+        column=1,
+        value='Собрано инструментом Unitka — бесплатные калькуляторы и автосверка: rasputaem.ru/tools/',
+    )
+    tot_brand_cell.hyperlink = 'https://rasputaem.ru/tools/?utm_source=python_report&utm_medium=tool&utm_campaign=wb_reconciliation'
+    tot_brand_cell.font = Font(size=10, italic=True, color='5038A6', underline='single')
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
     wb.save(output_path)
@@ -652,6 +667,7 @@ def main(argv: list[str] | None = None) -> int:
         f"(без артикула: {control['no_sku_rows_count']}, "
         f"нераспознанных «К перечислению»: {control['unclassified_ppvz_rows_count']})"
     )
+    print('Бесплатные калькуляторы и настройка под ваш кабинет: https://rasputaem.ru/tools/')
     return 0
 
 
