@@ -70,6 +70,25 @@ class ReconcileWbTests(unittest.TestCase):
             self.assertEqual(summary.cell(row=2, column=14).value, 759.5)
             out_wb.close()
 
+    def test_control_balance_no_sku_renamed_deduction_and_unclassified_ppvz(self) -> None:
+        rows = [
+            DetailRow('SKU-1', '101', 'Продажа', 1000.0, 0.0, 0.0, 0.0, 0.0, 0.0, '', 's1', '9002', '20', 1),
+            # Строка без артикула с переименованным удержанием только в deduction (penalty=0)
+            DetailRow('(без артикула)', '', 'Компенсация услуг логистики v2', 0.0, 0.0, 0.0, 0.0, 120.0, 0.0, '', '', '9002', '21', 0),
+            # Нераспознанная строка в «К перечислению»
+            DetailRow('SKU-1', '101', 'Корректировка ВВ', 300.0, 0.0, 0.0, 0.0, 0.0, 0.0, '', '', '9002', '22', 0),
+        ]
+        result = reconcile_rows(rows)
+        control = result['control_balance']
+        self.assertEqual(control['no_sku_rows_count'], 1)
+        self.assertEqual(control['deductions_diff'], 0.0)
+        self.assertEqual(control['unclassified_ppvz_rows_count'], 1)
+        self.assertEqual(control['unclassified_ppvz_total'], 300.0)
+        self.assertFalse(control['all_columns_balanced'])
+        self.assertEqual(len(result['penalty_rows']), 1)
+        self.assertEqual(result['penalty_rows'][0]['sa_name'], '(без артикула)')
+        self.assertIn('прочего удержания', result['penalty_rows'][0]['note'])
+
     def test_sample_file_if_generated_parses_cleanly(self) -> None:
         sample = Path(__file__).resolve().parent / 'examples' / 'sample_wb_detail.xlsx'
         if not sample.exists():

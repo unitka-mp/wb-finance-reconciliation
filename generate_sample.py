@@ -134,11 +134,63 @@ def build_public_template_xlsx(path: Path) -> None:
         for c_idx in range(4, 12):
             ws_sum.cell(row=r, column=c_idx).number_format = '#,##0.00" ₽"'
 
-    check_row = total_row_idx + 2
+    raw_row_idx = total_row_idx + 1
+    ws_sum.append([
+        'ИТОГО по файлу целиком (сырые столбцы)',
+        '',
+        '',
+        '=SUMIFS(Детализация_WB!$H$2:$H$5000, Детализация_WB!$F$2:$F$5000, "*Продаж*")',
+        '=SUMIFS(Детализация_WB!$H$2:$H$5000, Детализация_WB!$F$2:$F$5000, "*Возврат*")',
+        '=SUM(Детализация_WB!$I$2:$I$5000)',
+        '=SUM(Детализация_WB!$J$2:$J$5000)',
+        '=SUM(Детализация_WB!$K$2:$K$5000)',
+        '=SUM(Детализация_WB!$L$2:$L$5000)',
+        '=SUM(Детализация_WB!$M$2:$M$5000)',
+        f'=D{raw_row_idx}-E{raw_row_idx}-F{raw_row_idx}-G{raw_row_idx}-H{raw_row_idx}-I{raw_row_idx}-J{raw_row_idx}',
+    ])
+
+    diff_row_idx = total_row_idx + 2
+    diff_fill = PatternFill(start_color='FAF6EF', end_color='FAF6EF', fill_type='solid')
+    ws_sum.append([
+        'Контроль расхождения (Файл − Сводка по SKU, д.б. 0)',
+        '',
+        '',
+        f'=D{raw_row_idx}-D{total_row_idx}',
+        f'=E{raw_row_idx}-E{total_row_idx}',
+        f'=F{raw_row_idx}-F{total_row_idx}',
+        f'=G{raw_row_idx}-G{total_row_idx}',
+        f'=H{raw_row_idx}-H{total_row_idx}',
+        f'=I{raw_row_idx}-I{total_row_idx}',
+        f'=J{raw_row_idx}-J{total_row_idx}',
+        f'=K{raw_row_idx}-K{total_row_idx}',
+    ])
+    for col_idx in range(1, len(sum_headers) + 1):
+        ws_sum.cell(row=raw_row_idx, column=col_idx).font = Font(bold=True)
+        diff_cell = ws_sum.cell(row=diff_row_idx, column=col_idx)
+        diff_cell.font = Font(bold=True)
+        diff_cell.fill = diff_fill
+    for r in (raw_row_idx, diff_row_idx):
+        for c_idx in range(4, 12):
+            ws_sum.cell(row=r, column=c_idx).number_format = '#,##0.00" ₽"'
+
+    unclass_row = diff_row_idx + 2
+    ws_sum.cell(
+        row=unclass_row,
+        column=1,
+        value='Нераспознанные строки «К перечислению» (не Продажа/Возврат, д.б. 0)',
+    ).font = Font(bold=True)
+    ws_sum.cell(
+        row=unclass_row,
+        column=2,
+        value=f'=SUM(Детализация_WB!$H$2:$H$5000)-D{raw_row_idx}-E{raw_row_idx}',
+    ).number_format = '#,##0.00" ₽"'
+
+    check_row = unclass_row + 2
     ws_sum.cell(row=check_row, column=1, value='Итого к оплате из сводки ЛК WB (введите вручную)').font = Font(bold=True)
     ws_sum.cell(row=check_row, column=2, value=4585.50).number_format = '#,##0.00" ₽"'
-    ws_sum.cell(row=check_row + 1, column=1, value='Расхождение (Сводка ЛК WB минус Сводка по SKU)').font = Font(bold=True)
-    ws_sum.cell(row=check_row + 1, column=2, value=f'=B{check_row}-K{total_row_idx}').number_format = '#,##0.00" ₽"'
+    ws_sum.cell(row=check_row + 1, column=1, value='Расхождение (Сводка ЛК WB минус ИТОГО по файлу)').font = Font(bold=True)
+    ws_sum.cell(row=check_row + 1, column=2, value=f'=B{check_row}-K{raw_row_idx}').number_format = '#,##0.00" ₽"'
+    ws_sum.column_dimensions['A'].width = 52
     ws_sum.freeze_panes = 'A2'
 
     ws_help = wb.create_sheet('Инструкция')
@@ -147,7 +199,8 @@ def build_public_template_xlsx(path: Path) -> None:
         ['', ''],
         ['Шаг 1', 'Откройте еженедельную детализацию Wildberries в XLSX и скопируйте строки операций на лист «Детализация_WB» с сохранением столбцов A–N.'],
         ['Шаг 2', 'На листе «Сводка_по_SKU» перечислите уникальные артикулы поставщика в столбце A и протяните формулы B–K вниз.'],
-        ['Шаг 3', 'Введите итоговую сумму к оплате из шапки еженедельного отчёта в WB Partners в ячейку B(ИТОГО+2) — строка расхождения сразу покажет, все ли списания попали в сверку.'],
+        ['Шаг 3', 'Проверьте строку «Контроль расхождения (Файл − Сводка по SKU, д.б. 0)» и ячейку нераспознанных строк «К перечислению». Если там не 0,00 ₽ — в файле появились строки без артикула или новая формулировка операции.'],
+        ['Шаг 4', 'Введите итоговую сумму к оплате из шапки еженедельного отчёта в WB Partners в ячейку «Итого к оплате из сводки ЛК WB» — нижняя строка покажет расхождение с полным итогом по файлу.'],
         ['Важно', 'При наличии строк возвратов убедитесь, что в вашей выгрузке WB сумма к перечислению по возврату указана со знаком плюс (как в шаблоне). При необходимости проверьте удержания за габариты в течение 7 дней.'],
         ['Подробнее', 'Разбор столбцов XLSX/API и Python-скрипт для автоматической склейки недель: https://rasputaem.ru/articles/avtomatizaciya-sverki-otcheta-wildberries-xlsx-api/'],
     ]

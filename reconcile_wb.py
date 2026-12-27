@@ -77,7 +77,13 @@ class DetailRow:
     @property
     def is_penalty_row(self) -> bool:
         text = f'{self.oper_name} {self.bonus_type_name}'.lower()
-        return self.penalty > 0 or 'штраф' in text or 'габарит' in text
+        return (
+            self.penalty != 0
+            or self.deduction != 0
+            or 'штраф' in text
+            or 'габарит' in text
+            or 'удержан' in text
+        )
 
     @property
     def is_dimension_penalty(self) -> bool:
@@ -257,6 +263,7 @@ def reconcile_rows(rows: Iterable[DetailRow], unit_costs: dict[str, float] | Non
     sale_srids = {row.srid for row in unique_rows if row.srid and row.is_sale}
     penalty_rows: list[dict] = []
     cross_week_rows: list[dict] = []
+    unclassified_ppvz_rows: list[dict] = []
 
     for row in unique_rows:
         bucket = sku_buckets[row.sa_name]
@@ -269,6 +276,17 @@ def reconcile_rows(rows: Iterable[DetailRow], unit_costs: dict[str, float] | Non
         elif row.is_return:
             bucket['return_qty'] += row.quantity or 1
             bucket['returns_payout'] += abs(row.ppvz_for_pay)
+        elif abs(row.ppvz_for_pay) > 1e-6:
+            unclassified_ppvz_rows.append(
+                {
+                    'report_id': row.report_id,
+                    'sa_name': row.sa_name,
+                    'nm_id': row.nm_id,
+                    'srid': row.srid,
+                    'oper_name': row.oper_name,
+                    'ppvz_for_pay': round(row.ppvz_for_pay, 2),
+                }
+            )
 
         bucket['logistics'] += row.delivery_rub
         bucket['storage'] += row.storage_fee
@@ -277,6 +295,12 @@ def reconcile_rows(rows: Iterable[DetailRow], unit_costs: dict[str, float] | Non
         bucket['acceptance'] += row.acceptance
 
         if row.is_penalty_row:
+            if row.is_dimension_penalty:
+                note = 'Проверить фото обмера в ЛК WB (срок оспаривания — 7 дней)'
+            elif row.penalty == 0 and row.deduction != 0:
+                note = 'Проверить основание прочего удержания/выплаты в деталях отчёта'
+            else:
+                note = 'Проверить основание удержания в деталях отчёта'
             penalty_rows.append(
                 {
                     'report_id': row.report_id,
@@ -287,11 +311,7 @@ def reconcile_rows(rows: Iterable[DetailRow], unit_costs: dict[str, float] | Non
                     'bonus_type_name': row.bonus_type_name,
                     'penalty': round(row.penalty, 2),
                     'deduction': round(row.deduction, 2),
-                    'note': (
-                        'Проверить фото обмера в ЛК WB (срок оспаривания — 7 дней)'
-                        if row.is_dimension_penalty
-                        else 'Проверить основание удержания в деталях отчёта'
-                    ),
+                    'note': note,
                 }
             )
 
@@ -360,11 +380,48 @@ def reconcile_rows(rows: Iterable[DetailRow], unit_costs: dict[str, float] | Non
         'penalty_rows_count': len(penalty_rows),
         'cross_week_srid_count': len(cross_week_rows),
     }
+    raw_logistics = round(sum(r.delivery_rub for r in unique_rows), 2)
+    raw_storage = round(sum(r.storage_fee for r in unique_rows), 2)
+    raw_penalties = round(sum(r.penalty for r in unique_rows), 2)
+    raw_deductions = round(sum(r.deduction for r in unique_rows), 2)
+    raw_acceptance = round(sum(r.acceptance for r in unique_rows), 2)
+    unclassified_ppvz_total = round(
+        sum(r.ppvz_for_pay for r in unique_rows if not r.is_sale and not r.is_return),
+        2,
+    )
+    logistics_diff = round(raw_logistics - totals['logistics'], 2)
+    storage_diff = round(raw_storage - totals['storage'], 2)
+    penalties_diff = round(raw_penalties - totals['penalties'], 2)
+    deductions_diff = round(raw_deductions - totals['deductions'], 2)
+    acceptance_diff = round(raw_acceptance - totals['acceptance'], 2)
+    control_balance = {
+        'no_sku_rows_count': sum(1 for r in unique_rows if r.sa_name == '(без артикула)'),
+        'unclassified_ppvz_rows_count': len(unclassified_ppvz_rows),
+        'unclassified_ppvz_total': unclassified_ppvz_total,
+        'logistics_diff': logistics_diff,
+        'storage_diff': storage_diff,
+        'penalties_diff': penalties_diff,
+        'deductions_diff': deductions_diff,
+        'acceptance_diff': acceptance_diff,
+        'all_columns_balanced': all(
+            v == 0.0
+            for v in (
+                logistics_diff,
+                storage_diff,
+                penalties_diff,
+                deductions_diff,
+                acceptance_diff,
+                unclassified_ppvz_total,
+            )
+        ),
+    }
     return {
         'sku_summary': sku_summary,
         'penalty_rows': penalty_rows,
         'cross_week_rows': cross_week_rows,
+        'unclassified_ppvz_rows': unclassified_ppvz_rows,
         'totals': totals,
+        'control_balance': control_balance,
     }
 
 
@@ -524,9 +581,37 @@ def write_report_xlsx(result: dict, output_path: Path, include_cost: bool = Fals
     ]
     for label, value in summary_pairs:
         ws_tot.append([label, value])
+
+    control = result['control_balance']
+    ws_tot.append(['', ''])
+    header_ctrl_row = ws_tot.max_row + 1
+    ws_tot.append(['Контрольный баланс по сырым столбцам файла', ''])
+    ws_tot.cell(row=header_ctrl_row, column=1).font = Font(bold=True, color='351737')
+    control_pairs = [
+        ('Строк без артикула (вынесены в «(без артикула)»)', control['no_sku_rows_count']),
+        ('Нераспознанных строк «К перечислению» (не Продажа/Возврат), шт', control['unclassified_ppvz_rows_count']),
+        ('Сумма нераспознанных строк «К перечислению»', control['unclassified_ppvz_total']),
+        ('Контроль Логистика (файл − сводка по SKU)', control['logistics_diff']),
+        ('Контроль Хранение (файл − сводка по SKU)', control['storage_diff']),
+        ('Контроль Штрафы (файл − сводка по SKU)', control['penalties_diff']),
+        ('Контроль Прочие удержания (файл − сводка по SKU)', control['deductions_diff']),
+        ('Контроль Платная приёмка (файл − сводка по SKU)', control['acceptance_diff']),
+        (
+            'Статус контрольного баланса',
+            'OK (расхождений нет)'
+            if control['all_columns_balanced']
+            else 'ВНИМАНИЕ: проверьте нераспознанные строки / расхождения',
+        ),
+    ]
+    money_ctrl_start = header_ctrl_row + 3
+    for label, value in control_pairs:
+        ws_tot.append([label, value])
     _style_sheet(ws_tot, set())
     for row_idx in range(5, 13):
         ws_tot.cell(row=row_idx, column=2).number_format = '#,##0.00" ₽"'
+    for row_idx in range(money_ctrl_start, money_ctrl_start + 6):
+        ws_tot.cell(row=row_idx, column=2).number_format = '#,##0.00" ₽"'
+    ws_tot.cell(row=ws_tot.max_row, column=2).font = Font(bold=True)
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
     wb.save(output_path)
@@ -559,6 +644,13 @@ def main(argv: list[str] | None = None) -> int:
     print(
         f"Штрафов/удержаний: {totals['penalty_rows_count']}, "
         f"стыков недель по Srid: {totals['cross_week_srid_count']}"
+    )
+    control = result['control_balance']
+    status_label = 'OK' if control['all_columns_balanced'] else 'ВНИМАНИЕ'
+    print(
+        f"Контрольный баланс: {status_label} "
+        f"(без артикула: {control['no_sku_rows_count']}, "
+        f"нераспознанных «К перечислению»: {control['unclassified_ppvz_rows_count']})"
     )
     return 0
 
