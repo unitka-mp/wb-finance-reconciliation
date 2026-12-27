@@ -15,6 +15,7 @@
 - Статья: [Автоматизация сверки еженедельного отчёта Wildberries: столбцы XLSX, API и сводка по SKU](https://rasputaem.ru/articles/avtomatizaciya-sverki-otcheta-wildberries-xlsx-api/)
 - Услуги и индивидуальная настройка: [Автоматизация сверки финотчётов Wildberries](https://rasputaem.ru/automation/sverka-finansovyh-otchetov-wb/)
 - Telegram-канал: [@unitka_mp](https://t.me/unitka_mp)
+- Канал в MAX: [Unitka в MAX](https://max.ru/join/EYiGZskiJbJiX0YQHtldMSw6V9BsBHj5U02cz152ueg)
 
 ## Быстрый старт
 
