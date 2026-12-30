@@ -90,11 +90,8 @@ class DetailRow:
         text = f'{self.oper_name} {self.bonus_type_name}'.lower()
         return 'габарит' in text or 'обмер' in text
 
-    def dedup_key(self) -> tuple:
-        if self.rrd_id and self.rrd_id != '0':
-            return ('rrd_id', self.rrd_id)
+    def content_signature(self) -> tuple:
         return (
-            'composite',
             self.report_id,
             self.srid,
             self.sa_name,
@@ -107,6 +104,11 @@ class DetailRow:
             round(self.acceptance, 2),
             self.quantity,
         )
+
+    def dedup_key(self) -> tuple:
+        if self.rrd_id and self.rrd_id != '0':
+            return ('rrd_id', self.rrd_id)
+        return ('composite', *self.content_signature())
 
 
 def normalize_header(value: object) -> str:
@@ -226,22 +228,54 @@ def load_costs_csv(path: Path) -> dict[str, float]:
     return costs
 
 
-def deduplicate_rows(rows: Iterable[DetailRow]) -> tuple[list[DetailRow], int]:
-    seen: set[tuple] = set()
+def deduplicate_rows_with_diagnostics(rows: Iterable[DetailRow]) -> tuple[list[DetailRow], int, list[dict]]:
+    seen_rrd: dict[str, set[tuple]] = {}
+    seen_composite: set[tuple] = set()
     unique: list[DetailRow] = []
     duplicates = 0
+    rrd_collision_rows: list[dict] = []
     for row in rows:
-        key = row.dedup_key()
-        if key in seen:
+        sig = row.content_signature()
+        if row.rrd_id and row.rrd_id != '0':
+            bucket = seen_rrd.get(row.rrd_id)
+            if bucket is None:
+                seen_rrd[row.rrd_id] = {sig}
+                unique.append(row)
+            elif sig in bucket:
+                duplicates += 1
+            else:
+                # Защита от потери строк при округлении rrd_id (>15 цифр) в Excel/числовых форматах
+                bucket.add(sig)
+                unique.append(row)
+                rrd_collision_rows.append(
+                    {
+                        'rrd_id': row.rrd_id,
+                        'report_id': row.report_id,
+                        'srid': row.srid,
+                        'sa_name': row.sa_name,
+                        'oper_name': row.oper_name,
+                        'ppvz_for_pay': round(row.ppvz_for_pay, 2),
+                        'note': 'Совпал rrd_id при разных Srid/суммах (возможно округление >15 цифр в Excel) — строка сохранена',
+                    }
+                )
+            continue
+
+        key = ('composite', *sig)
+        if key in seen_composite:
             duplicates += 1
             continue
-        seen.add(key)
+        seen_composite.add(key)
         unique.append(row)
+    return unique, duplicates, rrd_collision_rows
+
+
+def deduplicate_rows(rows: Iterable[DetailRow]) -> tuple[list[DetailRow], int]:
+    unique, duplicates, _ = deduplicate_rows_with_diagnostics(rows)
     return unique, duplicates
 
 
 def reconcile_rows(rows: Iterable[DetailRow], unit_costs: dict[str, float] | None = None) -> dict:
-    unique_rows, duplicate_count = deduplicate_rows(rows)
+    unique_rows, duplicate_count, rrd_collision_rows = deduplicate_rows_with_diagnostics(rows)
     unit_costs = unit_costs or {}
 
     sku_buckets: dict[str, dict] = defaultdict(
@@ -396,6 +430,7 @@ def reconcile_rows(rows: Iterable[DetailRow], unit_costs: dict[str, float] | Non
     acceptance_diff = round(raw_acceptance - totals['acceptance'], 2)
     control_balance = {
         'no_sku_rows_count': sum(1 for r in unique_rows if r.sa_name == '(без артикула)'),
+        'rrd_id_collisions_count': len(rrd_collision_rows),
         'unclassified_ppvz_rows_count': len(unclassified_ppvz_rows),
         'unclassified_ppvz_total': unclassified_ppvz_total,
         'logistics_diff': logistics_diff,
@@ -420,6 +455,7 @@ def reconcile_rows(rows: Iterable[DetailRow], unit_costs: dict[str, float] | Non
         'penalty_rows': penalty_rows,
         'cross_week_rows': cross_week_rows,
         'unclassified_ppvz_rows': unclassified_ppvz_rows,
+        'rrd_collision_rows': rrd_collision_rows,
         'totals': totals,
         'control_balance': control_balance,
     }
@@ -597,6 +633,7 @@ def write_report_xlsx(result: dict, output_path: Path, include_cost: bool = Fals
     ws_tot.cell(row=header_ctrl_row, column=1).font = Font(bold=True, color='351737')
     control_pairs = [
         ('Строк без артикула (вынесены в «(без артикула)»)', control['no_sku_rows_count']),
+        ('Коллизий rrd_id (сохранены — проверьте формат «Текст» для ID >15 цифр)', control['rrd_id_collisions_count']),
         ('Нераспознанных строк «К перечислению» (не Продажа/Возврат), шт', control['unclassified_ppvz_rows_count']),
         ('Сумма нераспознанных строк «К перечислению»', control['unclassified_ppvz_total']),
         ('Контроль Логистика (файл − сводка по SKU)', control['logistics_diff']),
@@ -606,12 +643,16 @@ def write_report_xlsx(result: dict, output_path: Path, include_cost: bool = Fals
         ('Контроль Платная приёмка (файл − сводка по SKU)', control['acceptance_diff']),
         (
             'Статус контрольного баланса',
-            'OK (расхождений нет)'
-            if control['all_columns_balanced']
-            else 'ВНИМАНИЕ: проверьте нераспознанные строки / расхождения',
+            'ВНИМАНИЕ: проверьте нераспознанные строки / расхождения'
+            if not control['all_columns_balanced']
+            else (
+                'ВНИМАНИЕ: обнаружены коллизии rrd_id (строки сохранены, проверьте формат ID)'
+                if control['rrd_id_collisions_count'] > 0
+                else 'OK (расхождений нет)'
+            ),
         ),
     ]
-    money_ctrl_start = header_ctrl_row + 3
+    money_ctrl_start = header_ctrl_row + 4
     for label, value in control_pairs:
         ws_tot.append([label, value])
     _style_sheet(ws_tot, set())
@@ -661,10 +702,15 @@ def main(argv: list[str] | None = None) -> int:
         f"стыков недель по Srid: {totals['cross_week_srid_count']}"
     )
     control = result['control_balance']
-    status_label = 'OK' if control['all_columns_balanced'] else 'ВНИМАНИЕ'
+    status_label = (
+        'OK'
+        if control['all_columns_balanced'] and control['rrd_id_collisions_count'] == 0
+        else 'ВНИМАНИЕ'
+    )
     print(
         f"Контрольный баланс: {status_label} "
         f"(без артикула: {control['no_sku_rows_count']}, "
+        f"коллизий rrd_id: {control['rrd_id_collisions_count']}, "
         f"нераспознанных «К перечислению»: {control['unclassified_ppvz_rows_count']})"
     )
     print('Бесплатные калькуляторы и настройка под ваш кабинет: https://rasputaem.ru/tools/')

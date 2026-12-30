@@ -89,6 +89,22 @@ class ReconcileWbTests(unittest.TestCase):
         self.assertEqual(result['penalty_rows'][0]['sa_name'], '(без артикула)')
         self.assertIn('прочего удержания', result['penalty_rows'][0]['note'])
 
+    def test_rrd_id_collision_from_excel_rounding_is_preserved(self) -> None:
+        rows = [
+            DetailRow('SKU-1', '101', 'Продажа', 1000.0, 0.0, 0.0, 0.0, 0.0, 0.0, '', 'srid-A', '9003', '12345678901234500', 1),
+            # Разные srid и сумма, но одинаковый rrd_id (симуляция округления >15 цифр в Excel)
+            DetailRow('SKU-1', '101', 'Продажа', 2500.0, 0.0, 0.0, 0.0, 0.0, 0.0, '', 'srid-B', '9003', '12345678901234500', 1),
+            # Точный дубликат первой строки должен быть удалён
+            DetailRow('SKU-1', '101', 'Продажа', 1000.0, 0.0, 0.0, 0.0, 0.0, 0.0, '', 'srid-A', '9003', '12345678901234500', 1),
+        ]
+        result = reconcile_rows(rows)
+        totals = result['totals']
+        self.assertEqual(totals['rows_duplicates_removed'], 1)
+        self.assertEqual(totals['rows_unique'], 2)
+        self.assertEqual(totals['sales_payout'], 3500.0)
+        self.assertEqual(result['control_balance']['rrd_id_collisions_count'], 1)
+        self.assertEqual(len(result['rrd_collision_rows']), 1)
+
     def test_sample_file_if_generated_parses_cleanly(self) -> None:
         sample = Path(__file__).resolve().parent / 'examples' / 'sample_wb_detail.xlsx'
         if not sample.exists():
